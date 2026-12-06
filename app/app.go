@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -84,6 +85,14 @@ func Run(f func(ctx context.Context, lg *zap.Logger, t *Telemetry) error, op ...
 	if opts.otelZap {
 		opts.modifyZapConfig(func(c *zap.Config) {
 			c.EncoderConfig.NewReflectedEncoder = zapencoder.NewReflectedEncoder
+		})
+	}
+	if strings.EqualFold(os.Getenv("OTEL_ZAP_TIME"), "iso8601") {
+		opts.zapISO8601Time = true
+	}
+	if opts.zapISO8601Time {
+		opts.modifyZapConfig(func(c *zap.Config) {
+			c.EncoderConfig.EncodeTime = zapcore.ISO8601TimeEncoder
 		})
 	}
 

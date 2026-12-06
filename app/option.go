@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 
 	"go.opentelemetry.io/otel/sdk/resource"
 	semconv "go.opentelemetry.io/otel/semconv/v1.27.0"
@@ -11,6 +12,7 @@ import (
 	"github.com/go-faster/sdk/autologs"
 	"github.com/go-faster/sdk/autometer"
 	"github.com/go-faster/sdk/autotracer"
+	"github.com/go-faster/sdk/zctx"
 )
 
 type options struct {
@@ -18,7 +20,10 @@ type options struct {
 	zapOptions []zap.Option
 	zapTee     bool
 	otelZap    bool
-	ctx        context.Context
+	// zapNestedTrace keeps the trace as a nested "ctx" object in otelzap mode.
+	zapNestedTrace bool
+	zapISO8601Time bool
+	ctx            context.Context
 
 	meterOptions    []autometer.Option
 	tracerOptions   []autotracer.Option
@@ -34,7 +39,13 @@ func (o *options) modifyZapConfig(cb func(*zap.Config)) {
 }
 
 func (o *options) buildLogger() *zap.Logger {
-	lg, err := o.zapConfig.Build(o.zapOptions...)
+	zapOptions := o.zapOptions
+	if o.otelZap && !o.zapNestedTrace {
+		// Wrap the encoding core before autologs tees the OpenTelemetry bridge
+		// next to it, so that the bridge still gets the context.
+		zapOptions = append(slices.Clone(zapOptions), zap.WrapCore(zctx.FlatTraceCore))
+	}
+	lg, err := o.zapConfig.Build(zapOptions...)
 	if err != nil {
 		panic("failed to build zap logger: " + err.Error())
 	}
@@ -90,6 +101,23 @@ func WithZapOpenTelemetry() Option {
 func WithoutZapOpenTelemetry() Option {
 	return optionFunc(func(o *options) {
 		o.otelZap = false
+	})
+}
+
+// WithZapNestedTraceContext keeps the trace of a record as a nested
+// "ctx": {"trace_id": ..., "span_id": ...} object in otelzap mode, the format
+// before top-level trace_id and span_id fields became the default.
+func WithZapNestedTraceContext() Option {
+	return optionFunc(func(o *options) {
+		o.zapNestedTrace = true
+	})
+}
+
+// WithZapISO8601Time writes the time of a record as an ISO8601 string instead
+// of seconds since the epoch. Same as OTEL_ZAP_TIME=iso8601.
+func WithZapISO8601Time() Option {
+	return optionFunc(func(o *options) {
+		o.zapISO8601Time = true
 	})
 }
 
